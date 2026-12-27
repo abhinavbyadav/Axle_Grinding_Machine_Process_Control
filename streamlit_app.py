@@ -958,6 +958,26 @@ title_col, date_col, download_col = st.columns([5, 1.1, 1.5])
 with title_col:
     st.title("Grinding Machine Performance Monitor")
 pdf_download_slot = download_col.empty()
+worksheet_mode_hint_slot = download_col.empty()
+analyze_all_sheets_slot = download_col.empty()
+worksheet_mode_hint_slot.caption(
+    "Worksheet analysis options are below this note."
+)
+
+
+def sheet_mode_radio(enabled: bool) -> str:
+    return analyze_all_sheets_slot.radio(
+        "Plot data from",
+        options=["One worksheet", "All worksheets"],
+        disabled=not enabled,
+        key="sheet-selection-mode",
+        help=(
+            "All worksheets are combined in workbook order. Chart labels include "
+            "the worksheet name."
+        ),
+    )
+
+
 with date_col:
     current_time = datetime.now(ZoneInfo("Asia/Kolkata"))
     st.markdown(
@@ -991,6 +1011,7 @@ with st.expander("Western Electric SPC rules"):
     )
 
 if uploaded_file is None:
+    sheet_mode_radio(enabled=False)
     st.info("Upload an Excel workbook to view the control charts and process recommendations.")
     st.stop()
 
@@ -998,38 +1019,19 @@ required_columns = ["serial number", "left", "right"]
 try:
     workbook = pd.ExcelFile(uploaded_file)
 except Exception as error:
+    sheet_mode_radio(enabled=False)
     st.error(f"Could not read this Excel workbook: {error}")
     st.stop()
 
 multiple_sheets = len(workbook.sheet_names) > 1
+sheet_selection_mode = sheet_mode_radio(enabled=multiple_sheets)
 analyze_all_sheets = (
-    st.toggle(
-        "Analyze all worksheets",
-        value=False,
-        help="Combine every worksheet, ordered by the date in its worksheet name.",
-    )
-    if multiple_sheets
-    else False
+    multiple_sheets and sheet_selection_mode == "All worksheets"
 )
 if analyze_all_sheets:
     selected_sheets = workbook.sheet_names
-    parsed_sheet_dates = {
-        sheet_name: pd.to_datetime(sheet_name, errors="coerce")
-        for sheet_name in selected_sheets
-    }
-    invalid_sheet_names = [
-        sheet_name for sheet_name, sheet_date in parsed_sheet_dates.items()
-        if pd.isna(sheet_date)
-    ]
-    if invalid_sheet_names:
-        st.error(
-            "Could not determine chronological order because these worksheet names "
-            "are not recognizable dates: " + ", ".join(invalid_sheet_names)
-            + ". Rename them to date-like names to analyze all worksheets."
-        )
-        st.stop()
-    sheet_description = "All worksheets (chronological by worksheet-name date)"
-    order_description = "chronological worksheet date, then row order"
+    sheet_description = "All worksheets (workbook order)"
+    order_description = "workbook order (worksheet order, then row order)"
 else:
     selected_sheet = (
         st.selectbox("Worksheet", workbook.sheet_names)
@@ -1043,7 +1045,7 @@ else:
 data_frames = []
 empty_sheets = []
 try:
-    for sheet_order, sheet_name in enumerate(selected_sheets):
+    for sheet_name in selected_sheets:
         sheet_data = pd.read_excel(workbook, sheet_name=sheet_name)
         sheet_data.columns = [str(column).strip().lower() for column in sheet_data.columns]
         missing_columns = [
@@ -1068,9 +1070,6 @@ try:
             sheet_data["_serial_label"] = (
                 sheet_name + " / " + sheet_data["_serial_label"]
             )
-            sheet_data["_sheet_date"] = parsed_sheet_dates[sheet_name]
-            sheet_data["_sheet_order"] = sheet_order
-            sheet_data["_row_order"] = range(len(sheet_data))
         data_frames.append(sheet_data)
 except Exception as error:
     st.error(f"Could not read this Excel workbook: {error}")
@@ -1085,10 +1084,6 @@ if not data_frames:
     st.stop()
 
 data = pd.concat(data_frames, ignore_index=True)
-if analyze_all_sheets:
-    data = data.sort_values(
-        ["_sheet_date", "_sheet_order", "_row_order"], kind="stable"
-    ).drop(columns=["_sheet_date", "_sheet_order", "_row_order"])
 data = data.reset_index(drop=True)
 
 statistics = {
