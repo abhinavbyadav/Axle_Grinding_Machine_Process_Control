@@ -426,8 +426,9 @@ class PdfControlChart(Flowable):
         marker_legend_y = self.height - 10
         for legend_x, label, color, marker in (
             (plot_left, "In control", "#146b52", "circle"),
-            (plot_left + 78, "Trend", "#d58a20", "circle"),
-            (plot_left + 128, "Beyond 3 sigma", "#b84f24", "cross"),
+            (plot_left + 55, "Trend", "#d58a20", "circle"),
+            (plot_left + 95, "Beyond 3 sigma", "#b84f24", "cross"),
+            (plot_left + 155, "Outside spec", "#c62828", "cross"),
         ):
             canvas.setStrokeColor(colors.HexColor(color))
             canvas.setFillColor(colors.HexColor(color))
@@ -465,9 +466,22 @@ class PdfControlChart(Flowable):
 
         outliers = self.result["outliers"]
         trends = self.result["trends"]
+        measurement_values = self.frame[self.measurement]
+        spec_positions = set(
+            self.frame.index[
+                (measurement_values < SPEC_LSL) | (measurement_values > SPEC_USL)
+            ]
+        )
         for index, (x, y) in enumerate(positions):
-            if index in outliers:
-                canvas.setStrokeColor(colors.HexColor("#b84f24"))
+            if index in spec_positions:
+                marker_color = "#c62828"
+            elif index in outliers:
+                marker_color = "#b84f24"
+            else:
+                marker_color = None
+
+            if marker_color:
+                canvas.setStrokeColor(colors.HexColor(marker_color))
                 canvas.line(x - 3, y - 3, x + 3, y + 3)
                 canvas.line(x - 3, y + 3, x + 3, y - 3)
             else:
@@ -958,19 +972,15 @@ title_col, date_col, download_col = st.columns([5, 1.1, 1.5])
 with title_col:
     st.title("Grinding Machine Performance Monitor")
 pdf_download_slot = download_col.empty()
-worksheet_mode_hint_slot = download_col.empty()
 analyze_all_sheets_slot = download_col.empty()
-worksheet_mode_hint_slot.caption(
-    "Worksheet analysis options are below this note."
-)
 
 
-def sheet_mode_radio(enabled: bool) -> str:
-    return analyze_all_sheets_slot.radio(
-        "Plot data from",
-        options=["One worksheet", "All worksheets"],
+def all_sheets_toggle(enabled: bool) -> bool:
+    return analyze_all_sheets_slot.toggle(
+        "Analyze all worksheets",
+        value=False,
         disabled=not enabled,
-        key="sheet-selection-mode",
+        key="analyze-all-worksheets",
         help=(
             "All worksheets are combined in workbook order. Chart labels include "
             "the worksheet name."
@@ -1011,7 +1021,7 @@ with st.expander("Western Electric SPC rules"):
     )
 
 if uploaded_file is None:
-    sheet_mode_radio(enabled=False)
+    all_sheets_toggle(enabled=False)
     st.info("Upload an Excel workbook to view the control charts and process recommendations.")
     st.stop()
 
@@ -1019,15 +1029,12 @@ required_columns = ["serial number", "left", "right"]
 try:
     workbook = pd.ExcelFile(uploaded_file)
 except Exception as error:
-    sheet_mode_radio(enabled=False)
+    all_sheets_toggle(enabled=False)
     st.error(f"Could not read this Excel workbook: {error}")
     st.stop()
 
 multiple_sheets = len(workbook.sheet_names) > 1
-sheet_selection_mode = sheet_mode_radio(enabled=multiple_sheets)
-analyze_all_sheets = (
-    multiple_sheets and sheet_selection_mode == "All worksheets"
-)
+analyze_all_sheets = all_sheets_toggle(enabled=multiple_sheets) and multiple_sheets
 if analyze_all_sheets:
     selected_sheets = workbook.sheet_names
     sheet_description = "All worksheets (workbook order)"

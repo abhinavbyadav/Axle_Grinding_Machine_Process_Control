@@ -8,7 +8,7 @@ The downloadable PDF report includes the X-bar and R plots, calculated chart lim
 
 ## Workbook format
 
-Include these column headers in each worksheet: `serial number`, `left`, and `right`. Headers are case-insensitive. Rows without a serial number or numeric left/right values are omitted from the analysis. If the workbook has multiple sheets, choose **One worksheet** or **All worksheets** with the radio button. In all-worksheet mode, sheets are combined in workbook order, preserving row order within each worksheet; chart and report labels include each worksheet name.
+Include these column headers in each worksheet: `serial number`, `left`, and `right`. Headers are case-insensitive. Rows without a serial number or numeric left/right values are omitted from the analysis. If the workbook has multiple sheets, select a worksheet or turn on **Analyze all worksheets**. In all-worksheet mode, sheets are combined in workbook order, preserving row order within each worksheet; chart and report labels include each worksheet name.
 
 The control limits are calculated independently for left and right as mean ± 3 times the sample standard deviation. A sequence of seven consecutive increases or decreases is flagged as a possible trend. Any point beyond a control limit triggers a recommendation to stop the machine and hand the process over to maintenance; a trend without an outlier prompts a process check and closer monitoring.
 
