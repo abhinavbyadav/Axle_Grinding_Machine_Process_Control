@@ -977,7 +977,7 @@ analyze_all_sheets_slot = download_col.empty()
 
 def all_sheets_toggle(enabled: bool) -> bool:
     return analyze_all_sheets_slot.toggle(
-        "Analyze all worksheets",
+        "Analyze All WS",
         value=False,
         disabled=not enabled,
         key="analyze-all-worksheets",
