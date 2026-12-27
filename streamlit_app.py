@@ -142,6 +142,7 @@ def make_chart(
     axis_min: float,
     axis_max: float,
     axis_dtick: float,
+    order_description: str = "upload order",
 ) -> go.Figure:
     values = frame[measurement]
     x_values = frame["_serial_label"]
@@ -216,7 +217,7 @@ def make_chart(
         font={"family": "DM Sans, sans-serif", "color": "#000000", "size": 12},
         legend={"orientation": "h", "y": 1.08, "x": 0, "font": {"color": "#000000"}},
         xaxis={
-            "title": {"text": "Serial number (upload order)", "font": {"color": "#000000"}},
+            "title": {"text": f"Serial number ({order_description})", "font": {"color": "#000000"}},
             "type": "category",
             "showgrid": False,
             "showline": True,
@@ -258,6 +259,7 @@ def make_subgroup_chart(
     upper_limit: float,
     signal_positions: set[int],
     sigma: float | None = None,
+    order_description: str = "upload order",
 ) -> go.Figure:
     values = frame[value_column]
     x_values = frame["_subgroup_label"]
@@ -328,7 +330,7 @@ def make_subgroup_chart(
         font={"family": "DM Sans, sans-serif", "color": "#000000", "size": 12},
         legend={"orientation": "h", "y": 1.08, "x": 0, "font": {"color": "#000000"}},
         xaxis={
-            "title": {"text": "Serial number (upload order)", "font": {"color": "#000000"}},
+            "title": {"text": f"Serial number ({order_description})", "font": {"color": "#000000"}},
             "type": "category",
             "showgrid": False,
             "tickfont": {"color": "#000000"},
@@ -349,13 +351,22 @@ def make_subgroup_chart(
 
 
 class PdfControlChart(Flowable):
-    def __init__(self, frame: pd.DataFrame, measurement: str, result: dict[str, object], axis_min: float, axis_max: float):
+    def __init__(
+        self,
+        frame: pd.DataFrame,
+        measurement: str,
+        result: dict[str, object],
+        axis_min: float,
+        axis_max: float,
+        order_description: str,
+    ):
         super().__init__()
         self.frame = frame
         self.measurement = measurement
         self.result = result
         self.axis_min = axis_min
         self.axis_max = axis_max
+        self.order_description = order_description
         self.height = 2.45 * inch
 
     def wrap(self, avail_width: float, avail_height: float) -> tuple[float, float]:
@@ -476,7 +487,9 @@ class PdfControlChart(Flowable):
             else:
                 canvas.drawCentredString(x, plot_bottom - 12, label)
         canvas.setFont("Helvetica", 7)
-        canvas.drawCentredString(plot_left + plot_width / 2, 4, "Serial number (upload order)")
+        canvas.drawCentredString(
+            plot_left + plot_width / 2, 4, f"Serial number ({self.order_description})"
+        )
         canvas.restoreState()
 
 
@@ -491,6 +504,7 @@ class PdfSubgroupChart(Flowable):
         upper_limit: float,
         signal_positions: set[int],
         sigma: float | None = None,
+        order_description: str = "upload order",
     ):
         super().__init__()
         self.frame = frame
@@ -501,6 +515,7 @@ class PdfSubgroupChart(Flowable):
         self.upper_limit = upper_limit
         self.signal_positions = signal_positions
         self.sigma = sigma
+        self.order_description = order_description
         self.height = 2.0 * inch
 
     def wrap(self, avail_width: float, avail_height: float) -> tuple[float, float]:
@@ -596,7 +611,9 @@ class PdfSubgroupChart(Flowable):
             canvas.setFillColor(colors.HexColor(color))
             canvas.drawString(plot_right + 3, y_position(value) - 2, label)
         canvas.setFillColor(colors.HexColor("#43514d"))
-        canvas.drawCentredString(plot_left + plot_width / 2, 4, "Subgroup (upload order)")
+        canvas.drawCentredString(
+            plot_left + plot_width / 2, 4, f"Subgroup ({self.order_description})"
+        )
         canvas.restoreState()
 
 
@@ -613,6 +630,7 @@ def build_pdf_report(
     source_name: str,
     sheet_name: str,
     generated_at: datetime,
+    order_description: str,
 ) -> bytes:
     buffer = BytesIO()
     document = SimpleDocTemplate(
@@ -705,7 +723,9 @@ def build_pdf_report(
             f"3 sigma limits: {float(result['lower_limit']):.3f} to {float(result['upper_limit']):.3f}",
             styles["Small"],
         ))
-        charts.append(PdfControlChart(frame, measurement, result, axis_min, axis_max))
+        charts.append(
+            PdfControlChart(frame, measurement, result, axis_min, axis_max, order_description)
+        )
         if result["outliers"]:
             labels = ", ".join(str(value) for value in frame.loc[sorted(result["outliers"]), "_serial_label"])
             finding = f"Beyond 3 sigma: serial number(s) {labels}. Stop machine and hand over for maintenance."
@@ -732,7 +752,8 @@ def build_pdf_report(
     story.extend([
         Paragraph("X-bar and R control charts", styles["Section"]),
         Paragraph(
-            f"Each subgroup contains {SUBGROUP_SIZE} consecutive valid measurements in upload order. "
+            f"Each subgroup contains {SUBGROUP_SIZE} consecutive valid measurements in "
+            f"{escape(order_description)}. "
             f"There are {len(subgroup_frames['left'])} complete subgroups; "
             f"{len(frame) % SUBGROUP_SIZE} trailing measurement(s) are excluded.",
             styles["Small"],
@@ -758,6 +779,7 @@ def build_pdf_report(
                 float(result["xbar_upper"]),
                 result["xbar_signal_positions"],
                 float(result["xbar_sigma"]),
+                order_description=order_description,
             )
             range_chart = PdfSubgroupChart(
                 subgroup_frame,
@@ -767,6 +789,7 @@ def build_pdf_report(
                 float(result["range_lower"]),
                 float(result["range_upper"]),
                 result["range_signal_positions"],
+                order_description=order_description,
             )
             subgroup_chart_table = Table(
                 [[xbar_chart, range_chart]],
@@ -874,7 +897,7 @@ def build_pdf_report(
         ),
         Paragraph("Western Electric primer: reading and interpreting the charts", styles["Heading3"]),
         Paragraph(
-            "Read each chart from left to right in upload order. The X-bar chart plots subgroup "
+            f"Read each chart from left to right in {escape(order_description)}. The X-bar chart plots subgroup "
             "averages and tracks process location; the R chart plots within-subgroup ranges and "
             "tracks short-term variation. The center line is the process average (X-bar) or average "
             "range (R); UCL and LCL are statistical control limits, not product specification limits.",
@@ -902,7 +925,7 @@ def build_pdf_report(
     story.extend([Paragraph("Validated measurements", styles["Section"])])
     table_data = [["Serial number", "Left", "Right"]]
     table_data.extend([
-        [str(row["serial number"]), f"{row['left']:.3f}", f"{row['right']:.3f}"]
+        [str(row["_serial_label"]), f"{row['left']:.3f}", f"{row['right']:.3f}"]
         for _, row in frame.iterrows()
     ])
     measurement_table = LongTable(table_data, colWidths=[3.6 * inch, 1.8 * inch, 1.8 * inch], repeatRows=1)
@@ -971,30 +994,103 @@ if uploaded_file is None:
     st.info("Upload an Excel workbook to view the control charts and process recommendations.")
     st.stop()
 
+required_columns = ["serial number", "left", "right"]
 try:
     workbook = pd.ExcelFile(uploaded_file)
-    selected_sheet = st.selectbox("Worksheet", workbook.sheet_names) if len(workbook.sheet_names) > 1 else workbook.sheet_names[0]
-    data = pd.read_excel(workbook, sheet_name=selected_sheet)
 except Exception as error:
     st.error(f"Could not read this Excel workbook: {error}")
     st.stop()
 
-data.columns = [str(column).strip().lower() for column in data.columns]
-required_columns = ["serial number", "left", "right"]
-missing_columns = [column for column in required_columns if column not in data.columns]
-if missing_columns:
-    st.error("Missing required column(s): " + ", ".join(missing_columns))
+multiple_sheets = len(workbook.sheet_names) > 1
+analyze_all_sheets = (
+    st.toggle(
+        "Analyze all worksheets",
+        value=False,
+        help="Combine every worksheet, ordered by the date in its worksheet name.",
+    )
+    if multiple_sheets
+    else False
+)
+if analyze_all_sheets:
+    selected_sheets = workbook.sheet_names
+    parsed_sheet_dates = {
+        sheet_name: pd.to_datetime(sheet_name, errors="coerce")
+        for sheet_name in selected_sheets
+    }
+    invalid_sheet_names = [
+        sheet_name for sheet_name, sheet_date in parsed_sheet_dates.items()
+        if pd.isna(sheet_date)
+    ]
+    if invalid_sheet_names:
+        st.error(
+            "Could not determine chronological order because these worksheet names "
+            "are not recognizable dates: " + ", ".join(invalid_sheet_names)
+            + ". Rename them to date-like names to analyze all worksheets."
+        )
+        st.stop()
+    sheet_description = "All worksheets (chronological by worksheet-name date)"
+    order_description = "chronological worksheet date, then row order"
+else:
+    selected_sheet = (
+        st.selectbox("Worksheet", workbook.sheet_names)
+        if multiple_sheets
+        else workbook.sheet_names[0]
+    )
+    selected_sheets = [selected_sheet]
+    sheet_description = selected_sheet
+    order_description = "upload order"
+
+data_frames = []
+empty_sheets = []
+try:
+    for sheet_order, sheet_name in enumerate(selected_sheets):
+        sheet_data = pd.read_excel(workbook, sheet_name=sheet_name)
+        sheet_data.columns = [str(column).strip().lower() for column in sheet_data.columns]
+        missing_columns = [
+            column for column in required_columns if column not in sheet_data.columns
+        ]
+        if missing_columns:
+            raise ValueError(
+                f"Worksheet '{sheet_name}' is missing required column(s): "
+                + ", ".join(missing_columns)
+            )
+
+        sheet_data = sheet_data[required_columns].copy()
+        for column in ("left", "right"):
+            sheet_data[column] = pd.to_numeric(sheet_data[column], errors="coerce")
+        sheet_data = sheet_data.dropna(subset=required_columns).reset_index(drop=True)
+        if sheet_data.empty:
+            empty_sheets.append(sheet_name)
+            continue
+
+        sheet_data["_serial_label"] = sheet_data["serial number"].astype(str)
+        if analyze_all_sheets:
+            sheet_data["_serial_label"] = (
+                sheet_name + " / " + sheet_data["_serial_label"]
+            )
+            sheet_data["_sheet_date"] = parsed_sheet_dates[sheet_name]
+            sheet_data["_sheet_order"] = sheet_order
+            sheet_data["_row_order"] = range(len(sheet_data))
+        data_frames.append(sheet_data)
+except Exception as error:
+    st.error(f"Could not read this Excel workbook: {error}")
     st.stop()
 
-data = data[required_columns].copy()
-for column in ("left", "right"):
-    data[column] = pd.to_numeric(data[column], errors="coerce")
-data = data.dropna(subset=required_columns).reset_index(drop=True)
-if data.empty:
+if empty_sheets and analyze_all_sheets:
+    st.warning(
+        "No complete measurement rows were found in: " + ", ".join(empty_sheets)
+    )
+if not data_frames:
     st.error("No complete rows with a serial number and numeric left/right values were found.")
     st.stop()
 
-data["_serial_label"] = data["serial number"].astype(str)
+data = pd.concat(data_frames, ignore_index=True)
+if analyze_all_sheets:
+    data = data.sort_values(
+        ["_sheet_date", "_sheet_order", "_row_order"], kind="stable"
+    ).drop(columns=["_sheet_date", "_sheet_order", "_row_order"])
+data = data.reset_index(drop=True)
+
 statistics = {
     measurement: {
         "mean": float(data[measurement].mean()),
@@ -1129,8 +1225,10 @@ for column, measurement in ((left_chart, "left"), (right_chart, "right")):
                 axis_min,
                 axis_max,
                 axis_dtick,
+                order_description,
             ),
             width="stretch",
+            key=f"{measurement}-individual-chart",
         )
         if result["outliers"]:
             labels = ", ".join(data.loc[sorted(result["outliers"]), "_serial_label"].tolist())
@@ -1141,7 +1239,10 @@ for column, measurement in ((left_chart, "left"), (right_chart, "right")):
             st.caption("No outliers or sustained trend detected for this measurement.")
 
 st.subheader("X-bar and R charts")
-st.caption("Left and right are analyzed independently in groups of five consecutive valid rows in upload order.")
+st.caption(
+    "Left and right are analyzed independently in groups of five consecutive valid rows in "
+    f"{order_description}."
+)
 incomplete_count = len(data) % SUBGROUP_SIZE
 if len(data) < 2 * SUBGROUP_SIZE:
     st.warning("At least 10 valid measurements are needed on each side to form two complete subgroups of five and estimate control limits.")
@@ -1165,8 +1266,10 @@ else:
                     result["xbar_upper"],
                     result["xbar_signal_positions"],
                     result["xbar_sigma"],
+                    order_description,
                 ),
                 width="stretch",
+                key=f"{measurement}-xbar-chart",
             )
         with range_col:
             st.subheader("R chart")
@@ -1179,8 +1282,10 @@ else:
                     result["range_lower"],
                     result["range_upper"],
                     result["range_signal_positions"],
+                    order_description=order_description,
                 ),
                 width="stretch",
+                key=f"{measurement}-range-chart",
             )
 
         st.markdown(f"**{measurement.title()} interpretation**")
@@ -1244,7 +1349,9 @@ with formula_col:
     st.latex(r"\hat{\sigma}_{\bar{X}} = \frac{\bar{R}}{d_2\sqrt{n}}")
 
 with st.expander("Validated measurements"):
-    st.dataframe(data[required_columns], width="stretch", hide_index=True)
+    validated_measurements = data[required_columns].copy()
+    validated_measurements["serial number"] = data["_serial_label"]
+    st.dataframe(validated_measurements, width="stretch", hide_index=True)
 
 pdf_bytes = build_pdf_report(
     data,
@@ -1257,8 +1364,9 @@ pdf_bytes = build_pdf_report(
     axis_min,
     axis_max,
     uploaded_file.name,
-    selected_sheet,
+    sheet_description,
     current_time,
+    order_description,
 )
 pdf_download_slot.download_button(
     "Download PDF",
